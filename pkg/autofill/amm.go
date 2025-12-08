@@ -6,15 +6,11 @@ import (
 	"encoding/json"
 	"fmt"
 
-	bin "github.com/gagliardetto/binary"
 	"github.com/gagliardetto/solana-go"
-	"github.com/gagliardetto/solana-go/programs/token"
-	solanarpc "github.com/gagliardetto/solana-go/rpc"
 
 	"github.com/nicoxiang/raydium-sdk-go/pkg/constants"
 	"github.com/nicoxiang/raydium-sdk-go/pkg/program/amm"
 	sdkrpc "github.com/nicoxiang/raydium-sdk-go/pkg/rpc"
-	"github.com/nicoxiang/raydium-sdk-go/pkg/txbuilder"
 	"github.com/nicoxiang/raydium-sdk-go/pkg/types"
 )
 
@@ -661,7 +657,12 @@ func fetchAmmPoolCore(ctx context.Context, rpc *sdkrpc.Client, pool solana.Publi
 		return result, fmt.Errorf("pool account %s not found", pool)
 	}
 
-	if err := result.AmmInfo.Unmarshal(info.Value.Data.GetBinary()); err != nil {
+	// Verify this is an AMM V4 pool by checking owner
+	if info.Value.Owner != amm.ProgramKey {
+		return result, fmt.Errorf("pool %s is not an AMM V4 pool (owner: %s, expected: %s)", pool, info.Value.Owner, amm.ProgramKey)
+	}
+
+	if err = result.AmmInfo.Unmarshal(info.Value.Data.GetBinary()); err != nil {
 		return result, fmt.Errorf("decode pool: %w", err)
 	}
 
@@ -693,34 +694,17 @@ func fetchAmmPoolCore(ctx context.Context, rpc *sdkrpc.Client, pool solana.Publi
 }
 
 func deriveAmmAuthority(nonce uint8) (solana.PublicKey, error) {
-	seeds := [][]byte{
-		// AMM authority uses a single-byte nonce as seed
-		{nonce},
-	}
-	pda, _, err := solana.FindProgramAddress(seeds, amm.ProgramKey)
-	return pda, err
+	// Raydium AMM V4 uses a global authority for all pools
+	return constants.RaydiumAmmAuthority, nil
 }
 
 func deriveSerumVaultSigner(market solana.PublicKey, nonce uint64, serumProgram solana.PublicKey) (solana.PublicKey, error) {
-	nonceBytes := make([]byte, 8)
-	binary.LittleEndian.PutUint64(nonceBytes, nonce)
-
-	// Remove trailing zeros from nonce bytes to match Serum's derivation
-	nonceLen := 8
-	for nonceLen > 0 && nonceBytes[nonceLen-1] == 0 {
-		nonceLen--
+	// Serum vault signer: seeds = [market], bump = nonce
+	if nonce > 255 {
+		return solana.PublicKey{}, fmt.Errorf("nonce %d exceeds uint8 range", nonce)
 	}
-	if nonceLen == 0 {
-		nonceLen = 1
-	}
-
-	seeds := [][]byte{
-		market[:],
-		nonceBytes[:nonceLen],
-	}
-
-	pda, _, err := solana.FindProgramAddress(seeds, serumProgram)
-	return pda, err
+	seeds := [][]byte{market[:]}
+	return solana.CreateProgramAddress(append(seeds, []byte{byte(nonce)}), serumProgram)
 }
 
 // AMM swap instruction discriminators
@@ -744,47 +728,4 @@ func buildAmmSwapBaseOutInstruction(accts amm.SwapBaseOutAccounts, args amm.Swap
 	binary.LittleEndian.PutUint64(data[9:17], args.AmountOut)
 
 	return solana.NewInstruction(amm.ProgramKey, accts.ToAccountMetas(), data), nil
-}
-
-// simulateAmmOutputDelta simulates an AMM swap and returns the output delta.
-func simulateAmmOutputDelta(ctx context.Context, rpc *sdkrpc.Client, user, destATA solana.PublicKey, initialDest uint64, instrs ...solana.Instruction) (uint64, error) {
-	builder := txbuilder.NewBuilder(rpc, solanarpc.CommitmentConfirmed)
-	tx, err := builder.BuildTransaction(ctx, user, instrs...)
-	if err != nil {
-		return 0, fmt.Errorf("build tx for simulate: %w", err)
-	}
-	res, err := rpc.SimulateTransaction(ctx, tx, &solanarpc.SimulateTransactionOpts{
-		SigVerify:              false,
-		ReplaceRecentBlockhash: true,
-		Commitment:             solanarpc.CommitmentProcessed,
-		Accounts: &solanarpc.SimulateTransactionAccountsOpts{
-			Encoding:  solana.EncodingBase64,
-			Addresses: []solana.PublicKey{destATA},
-		},
-	})
-	if err != nil {
-		return 0, fmt.Errorf("simulate tx: %w", err)
-	}
-	if res == nil || res.Value == nil {
-		return 0, fmt.Errorf("simulate tx: empty result")
-	}
-	if res.Value.Err != nil {
-		return 0, types.ParseSimulationError(res.Value.Err, res.Value.Logs)
-	}
-	if len(res.Value.Accounts) == 0 || res.Value.Accounts[0] == nil || res.Value.Accounts[0].Data == nil {
-		return 0, fmt.Errorf("simulate tx: missing account data")
-	}
-	data := res.Value.Accounts[0].Data.GetBinary()
-	if len(data) == 0 {
-		return 0, fmt.Errorf("simulate tx: account empty data")
-	}
-	dec := bin.NewBinDecoder(data)
-	var acc token.Account
-	if err := dec.Decode(&acc); err != nil {
-		return 0, fmt.Errorf("decode token account: %w", err)
-	}
-	if acc.Amount < initialDest {
-		return 0, fmt.Errorf("simulate tx: dest decreased (%d -> %d)", initialDest, acc.Amount)
-	}
-	return acc.Amount - initialDest, nil
 }

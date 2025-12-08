@@ -27,6 +27,9 @@ var (
 
 	// CPMM create pool fee recipient
 	CpmmCreatePoolFee = solana.MustPublicKeyFromBase58("DNXgeM9EiiaAbaWvwjHj9fQQLAX5ZsfHyvmYUNRAdNC8")
+
+	// AMM V4 global authority - shared by all AMM V4 pools
+	RaydiumAmmAuthority = solana.MustPublicKeyFromBase58("5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1")
 )
 
 // PDA seeds

@@ -1,4 +1,3 @@
-// Example: Raydium AMM V4 swap with direct parameter specification (low-level)
 package main
 
 import (
@@ -22,33 +21,20 @@ import (
 func main() {
 	ctx := context.Background()
 
-	// === Configuration ===
-	poolStr := os.Getenv("AMM_POOL")
-	if poolStr == "" {
-		log.Fatal("AMM_POOL environment variable is required")
-	}
+	const (
+		poolStr          = "58oQChx4yWmvKdwLLZzBi4ChoCc2fqCUWBkwMihLYQo2" // 替换为实际 AMM V4 池子地址
+		inputMintStr     = "So11111111111111111111111111111111111111112"  // WSOL
+		rpcURL           = rpc.MainNetBeta_RPC
+		amountIn         = uint64(10_000_000) // 0.01 SOL (lamports)
+		minimumAmountOut = uint64(9_000_000)  // 最小输出（自己计算滑点保护）
+	)
 
-	inputMintStr := os.Getenv("INPUT_MINT")
-	if inputMintStr == "" {
-		inputMintStr = "So11111111111111111111111111111111111111112" // WSOL default
-	}
-
-	rpcURL := os.Getenv("SOLANA_RPC_URL")
-	if rpcURL == "" {
-		rpcURL = rpc.MainNetBeta_RPC
-	}
-
-	privateKeyB58 := os.Getenv("SOLANA_PRIVATE_KEY")
+	// 从环境变量读取私钥
+	privateKeyB58 := os.Getenv("RAYDIUM_PRIVATE_KEY")
 	if privateKeyB58 == "" {
-		log.Fatal("SOLANA_PRIVATE_KEY environment variable is required")
+		log.Fatal("RAYDIUM_PRIVATE_KEY environment variable is required")
 	}
 
-	// === Direct Parameters ===
-	// User specifies exact amounts without automatic slippage calculation
-	amountIn := uint64(10_000_000)        // Exact input amount
-	minimumAmountOut := uint64(9_000_000) // Your calculated minimum output (slippage protection)
-
-	// === Setup ===
 	cfg := sdkconfig.DefaultRPCConfig()
 	cfg.RPCURL = rpcURL
 	cfg.Timeout = 20 * time.Second
@@ -68,7 +54,7 @@ func main() {
 	fmt.Printf("User: %s\n", user)
 	fmt.Printf("Input Mint: %s\n", inputMint)
 
-	// === Exact Input Swap (Low-Level) ===
+	// 底层调用：用户自己指定参数
 	fmt.Println("\n=== Exact Input Swap (Low-Level) ===")
 	fmt.Printf("Amount In: %d\n", amountIn)
 	fmt.Printf("Minimum Amount Out: %d\n", minimumAmountOut)
@@ -88,7 +74,7 @@ func main() {
 	fmt.Printf("Amount In: %d\n", args.AmountIn)
 	fmt.Printf("Minimum Amount Out: %d\n", args.MinimumAmountOut)
 
-	// === Send Transaction ===
+	// 发送交易
 	fmt.Println("\n=== Sending Transaction ===")
 	sig, err := builder.BuildSignSend(ctx, signer, nil, instrs...)
 	if err != nil {
@@ -98,14 +84,17 @@ func main() {
 	fmt.Printf("Transaction sent: %s\n", sig)
 	fmt.Printf("View on Solscan: https://solscan.io/tx/%s\n", sig)
 
-	// === Example: Exact Output Swap ===
-	// To swap for an exact output amount instead:
+	// === 精确输出的示例 ===
+	// 如果要指定精确输出数量：
 	//
-	// outputMint := inputMint // The token you want to receive
-	// amountOut := uint64(1000000)        // Exact output amount you want
-	// maxAmountIn := uint64(1100000)      // Maximum you're willing to pay
+	// const (
+	//     outputMintStr = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" // USDC
+	//     amountOut     = uint64(1_000_000)  // 精确输出数量
+	//     maxAmountIn   = uint64(1_100_000)  // 最大输入（滑点保护）
+	// )
+	// outputMint := solana.MustPublicKeyFromBase58(outputMintStr)
 	//
-	// accts, args, instrs, err := autofill.AmmSwapBaseOut(
+	// accounts, args, instrs, err := autofill.AmmSwapBaseOut(
 	//     ctx, client, user, pool, outputMint,
 	//     maxAmountIn, amountOut,
 	// )

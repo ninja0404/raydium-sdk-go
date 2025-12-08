@@ -1,4 +1,3 @@
-// Example: CLMM swap with automatic slippage calculation
 package main
 
 import (
@@ -23,33 +22,20 @@ import (
 func main() {
 	ctx := context.Background()
 
-	// === Configuration ===
-	poolStr := os.Getenv("CLMM_POOL")
-	if poolStr == "" {
-		log.Fatal("CLMM_POOL environment variable is required")
-	}
-
-	inputMintStr := os.Getenv("INPUT_MINT")
-	if inputMintStr == "" {
-		inputMintStr = "So11111111111111111111111111111111111111112" // WSOL default
-	}
-
-	rpcURL := os.Getenv("SOLANA_RPC_URL")
-	if rpcURL == "" {
-		rpcURL = rpc.MainNetBeta_RPC
-	}
-
-	privateKeyB58 := os.Getenv("SOLANA_PRIVATE_KEY")
-	if privateKeyB58 == "" {
-		log.Fatal("SOLANA_PRIVATE_KEY environment variable is required")
-	}
-
 	const (
-		amountIn    = uint64(10_000_000) // 0.01 SOL (lamports)
-		slippageBps = uint64(200)        // 2% slippage
+		poolStr      = "2QdhepnKRTLjjSqPL1PtKNwqrUkoLee5Gqs8bvZhRdMv" // 替换为实际 CLMM 池子地址
+		inputMintStr = "So11111111111111111111111111111111111111112"  // WSOL
+		rpcURL       = rpc.MainNetBeta_RPC
+		amountIn     = uint64(10_000_000) // 0.01 SOL (lamports)
+		slippageBps  = uint64(200)        // 2% 滑点
 	)
 
-	// === Setup ===
+	// 从环境变量读取私钥
+	privateKeyB58 := os.Getenv("RAYDIUM_PRIVATE_KEY")
+	if privateKeyB58 == "" {
+		log.Fatal("RAYDIUM_PRIVATE_KEY environment variable is required")
+	}
+
 	cfg := sdkconfig.DefaultRPCConfig()
 	cfg.RPCURL = rpcURL
 	cfg.Timeout = 20 * time.Second
@@ -71,7 +57,7 @@ func main() {
 	fmt.Printf("Amount In: %d lamports (%.9f SOL)\n", amountIn, float64(amountIn)/1e9)
 	fmt.Printf("Slippage: %d bps (%.2f%%)\n", slippageBps, float64(slippageBps)/100)
 
-	// === Get Quote (Optional) ===
+	// 获取报价（可选）
 	fmt.Println("\n=== Getting Quote ===")
 	quoteResult, err := quote.ClmmSwapQuote(ctx, client, signer, pool, inputMint, amountIn, slippageBps)
 	if err != nil {
@@ -81,7 +67,7 @@ func main() {
 	fmt.Printf("Minimum Output: %d\n", quoteResult.MinOut)
 	fmt.Printf("Price Impact: %d bps (%.2f%%)\n", quoteResult.PriceImpactBps, float64(quoteResult.PriceImpactBps)/100)
 
-	// === Build Swap Transaction ===
+	// 构建带滑点的 swap 交易
 	fmt.Println("\n=== Building Swap Transaction ===")
 	accounts, args, instrs, simOut, err := autofill.ClmmSwapWithSlippage(
 		ctx, client, user, pool, inputMint, amountIn, slippageBps,
@@ -94,7 +80,7 @@ func main() {
 	fmt.Printf("Minimum output (with slippage): %d\n", args.OtherAmountThreshold)
 	fmt.Printf("Is Base Input: %v\n", args.IsBaseInput)
 
-	// === Send Transaction ===
+	// 发送交易
 	fmt.Println("\n=== Sending Transaction ===")
 	sig, err := builder.BuildSignSend(ctx, signer, nil, instrs...)
 	if err != nil {

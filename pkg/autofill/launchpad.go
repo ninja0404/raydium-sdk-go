@@ -5,15 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 
-	bin "github.com/gagliardetto/binary"
 	"github.com/gagliardetto/solana-go"
-	"github.com/gagliardetto/solana-go/programs/token"
-	solanarpc "github.com/gagliardetto/solana-go/rpc"
 
 	"github.com/nicoxiang/raydium-sdk-go/pkg/constants"
 	"github.com/nicoxiang/raydium-sdk-go/pkg/program/launchpad"
 	sdkrpc "github.com/nicoxiang/raydium-sdk-go/pkg/rpc"
-	"github.com/nicoxiang/raydium-sdk-go/pkg/txbuilder"
 	"github.com/nicoxiang/raydium-sdk-go/pkg/types"
 )
 
@@ -196,7 +192,7 @@ func LaunchpadBuyExactInWithSlippage(
 	if err != nil {
 		return launchpad.BuyExactInAccounts{}, launchpad.BuyExactInArgs{}, nil, 0, err
 	}
-	baseOutSim, err := simulateLaunchpadOutput(ctx, rpc, user, accts.UserBaseToken, initialBase, append(instrs, simIx)...)
+	baseOutSim, err := simulateOutputDelta(ctx, rpc, user, accts.UserBaseToken, initialBase, append(instrs, simIx)...)
 	if err != nil {
 		return launchpad.BuyExactInAccounts{}, launchpad.BuyExactInArgs{}, nil, 0, err
 	}
@@ -410,7 +406,7 @@ func LaunchpadBuyExactOutWithSlippage(
 		return launchpad.BuyExactOutAccounts{}, launchpad.BuyExactOutArgs{}, nil, 0, err
 	}
 
-	quoteConsumed, err := simulateLaunchpadInput(ctx, rpc, user, accts.UserQuoteToken, largeMaxIn, append(instrs, simIx)...)
+	quoteConsumed, err := simulateInputConsumed(ctx, rpc, user, accts.UserQuoteToken, largeMaxIn, append(instrs, simIx)...)
 	if err != nil {
 		return launchpad.BuyExactOutAccounts{}, launchpad.BuyExactOutArgs{}, nil, 0, err
 	}
@@ -625,7 +621,7 @@ func LaunchpadSellExactInWithSlippage(
 	if err != nil {
 		return launchpad.SellExactInAccounts{}, launchpad.SellExactInArgs{}, nil, 0, err
 	}
-	quoteOutSim, err := simulateLaunchpadOutput(ctx, rpc, user, accts.UserQuoteToken, initialQuote, append(instrs, simIx)...)
+	quoteOutSim, err := simulateOutputDelta(ctx, rpc, user, accts.UserQuoteToken, initialQuote, append(instrs, simIx)...)
 	if err != nil {
 		return launchpad.SellExactInAccounts{}, launchpad.SellExactInArgs{}, nil, 0, err
 	}
@@ -838,7 +834,7 @@ func LaunchpadSellExactOutWithSlippage(
 		return launchpad.SellExactOutAccounts{}, launchpad.SellExactOutArgs{}, nil, 0, err
 	}
 
-	baseConsumed, err := simulateLaunchpadInput(ctx, rpc, user, accts.UserBaseToken, initialBase, append(instrs, simIx)...)
+	baseConsumed, err := simulateInputConsumed(ctx, rpc, user, accts.UserBaseToken, initialBase, append(instrs, simIx)...)
 	if err != nil {
 		return launchpad.SellExactOutAccounts{}, launchpad.SellExactOutArgs{}, nil, 0, err
 	}
@@ -954,109 +950,4 @@ func buildLaunchpadSellAccounts(ctx context.Context, rpc *sdkrpc.Client, user, p
 		return launchpad.SellExactInAccounts{}, err
 	}
 	return launchpad.SellExactInAccounts(buyAccts), nil
-}
-
-func fetchMintPrograms(ctx context.Context, rpc *sdkrpc.Client, baseMint, quoteMint solana.PublicKey) (solana.PublicKey, solana.PublicKey, error) {
-	baseProgram := constants.TokenProgramID
-	quoteProgram := constants.TokenProgramID
-
-	amap, err := fetchAccountsBatch(ctx, rpc, baseMint, quoteMint)
-	if err != nil {
-		return baseProgram, quoteProgram, err
-	}
-	if acc := amap[baseMint.String()]; acc != nil {
-		baseProgram = acc.Owner
-	}
-	if acc := amap[quoteMint.String()]; acc != nil {
-		quoteProgram = acc.Owner
-	}
-	return baseProgram, quoteProgram, nil
-}
-
-func simulateLaunchpadOutput(ctx context.Context, rpc *sdkrpc.Client, user, outputATA solana.PublicKey, initialOutput uint64, instrs ...solana.Instruction) (uint64, error) {
-	builder := txbuilder.NewBuilder(rpc, solanarpc.CommitmentConfirmed)
-	tx, err := builder.BuildTransaction(ctx, user, instrs...)
-	if err != nil {
-		return 0, fmt.Errorf("build tx for simulate: %w", err)
-	}
-	res, err := rpc.SimulateTransaction(ctx, tx, &solanarpc.SimulateTransactionOpts{
-		SigVerify:              false,
-		ReplaceRecentBlockhash: true,
-		Commitment:             solanarpc.CommitmentProcessed,
-		Accounts: &solanarpc.SimulateTransactionAccountsOpts{
-			Encoding:  solana.EncodingBase64,
-			Addresses: []solana.PublicKey{outputATA},
-		},
-	})
-	if err != nil {
-		return 0, fmt.Errorf("simulate tx: %w", err)
-	}
-	if res == nil || res.Value == nil {
-		return 0, fmt.Errorf("simulate tx: empty result")
-	}
-	if res.Value.Err != nil {
-		return 0, types.ParseSimulationError(res.Value.Err, res.Value.Logs)
-	}
-	if len(res.Value.Accounts) == 0 || res.Value.Accounts[0] == nil || res.Value.Accounts[0].Data == nil {
-		return 0, fmt.Errorf("simulate tx: missing account data")
-	}
-	data := res.Value.Accounts[0].Data.GetBinary()
-	if len(data) == 0 {
-		return 0, fmt.Errorf("simulate tx: account empty data")
-	}
-	dec := bin.NewBinDecoder(data)
-	var acc token.Account
-	if err := dec.Decode(&acc); err != nil {
-		return 0, fmt.Errorf("decode token account: %w", err)
-	}
-	if acc.Amount < initialOutput {
-		return 0, fmt.Errorf("simulate tx: output decreased (%d -> %d)", initialOutput, acc.Amount)
-	}
-	outputDelta := acc.Amount - initialOutput
-	if outputDelta == 0 {
-		return 0, fmt.Errorf("simulate tx: zero output. Logs: %v", res.Value.Logs)
-	}
-	return outputDelta, nil
-}
-
-func simulateLaunchpadInput(ctx context.Context, rpc *sdkrpc.Client, user, inputATA solana.PublicKey, initialInput uint64, instrs ...solana.Instruction) (uint64, error) {
-	builder := txbuilder.NewBuilder(rpc, solanarpc.CommitmentConfirmed)
-	tx, err := builder.BuildTransaction(ctx, user, instrs...)
-	if err != nil {
-		return 0, fmt.Errorf("build tx for simulate: %w", err)
-	}
-	res, err := rpc.SimulateTransaction(ctx, tx, &solanarpc.SimulateTransactionOpts{
-		SigVerify:              false,
-		ReplaceRecentBlockhash: true,
-		Commitment:             solanarpc.CommitmentProcessed,
-		Accounts: &solanarpc.SimulateTransactionAccountsOpts{
-			Encoding:  solana.EncodingBase64,
-			Addresses: []solana.PublicKey{inputATA},
-		},
-	})
-	if err != nil {
-		return 0, fmt.Errorf("simulate tx: %w", err)
-	}
-	if res == nil || res.Value == nil {
-		return 0, fmt.Errorf("simulate tx: empty result")
-	}
-	if res.Value.Err != nil {
-		return 0, types.ParseSimulationError(res.Value.Err, res.Value.Logs)
-	}
-	if len(res.Value.Accounts) == 0 || res.Value.Accounts[0] == nil || res.Value.Accounts[0].Data == nil {
-		return 0, fmt.Errorf("simulate tx: missing account data")
-	}
-	data := res.Value.Accounts[0].Data.GetBinary()
-	if len(data) == 0 {
-		return 0, fmt.Errorf("simulate tx: account empty data")
-	}
-	dec := bin.NewBinDecoder(data)
-	var acc token.Account
-	if err := dec.Decode(&acc); err != nil {
-		return 0, fmt.Errorf("decode token account: %w", err)
-	}
-	if initialInput < acc.Amount {
-		return 0, nil // no input consumed
-	}
-	return initialInput - acc.Amount, nil
 }
