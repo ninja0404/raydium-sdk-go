@@ -17,6 +17,20 @@
 | Swap (自动滑点) | `cpmm_swap_base_input/main.go` | 用 Token 兑换 Token，自动模拟计算滑点 |
 | Swap (底层调用) | `cpmm_swap_exact/main.go` | 直接指定输入输出参数进行兑换 |
 
+### CLMM (Concentrated Liquidity Market Maker)
+
+| 示例 | 文件 | 说明 |
+|------|------|------|
+| Swap (自动滑点) | `clmm_swap/main.go` | 用 Token 兑换 Token，自动模拟计算滑点 |
+| Swap (底层调用) | `clmm_swap_exact/main.go` | 直接指定输入输出参数进行兑换 |
+
+### AMM V4
+
+| 示例 | 文件 | 说明 |
+|------|------|------|
+| Swap (自动滑点) | `amm_swap/main.go` | 用 Token 兑换 Token，自动模拟计算滑点 |
+| Swap (底层调用) | `amm_swap_exact/main.go` | 直接指定输入输出参数进行兑换 |
+
 ### Launchpad
 
 | 示例 | 文件 | 说明 |
@@ -276,6 +290,22 @@ txbuilder.ConfirmationFinalized  // 最安全，不可逆
 | `CpmmSwapBaseInputWithSlippage` | 高级方法：自动计算滑点 |
 | `CpmmSwapBaseOutput` | 底层调用：指定最大输入和输出数量 |
 | `CpmmSwapBaseOutputWithSlippage` | 高级方法：自动计算滑点 |
+
+### CLMM
+
+| 方法 | 说明 |
+|------|------|
+| `ClmmSwap` | 底层调用：指定金额、阈值、方向 |
+| `ClmmSwapWithSlippage` | 高级方法：自动计算滑点 |
+
+### AMM V4
+
+| 方法 | 说明 |
+|------|------|
+| `AmmSwapBaseIn` | 底层调用：指定输入数量和最小输出 |
+| `AmmSwapBaseInWithSlippage` | 高级方法：自动计算滑点 |
+| `AmmSwapBaseOut` | 底层调用：指定最大输入和输出数量 |
+| `AmmSwapBaseOutWithSlippage` | 高级方法：自动计算滑点 |
 
 ### Launchpad
 
